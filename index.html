@@ -921,12 +921,12 @@ function calculateCoords(){
   const pos=parseXYZ();
   if(!pos)return;
 
-  const target=outW&&outH?{w:outW,h:outH}:getTargetDimensions();
+  const target=getTargetDimensions();
   const w=target.w;
   const h=target.h;
 
-  minXCoord=Math.floor((pos.x+64)/128)*128-64;
-  minZCoord=Math.floor((pos.z+64)/128)*128-64;
+  minXCoord=Math.floor(pos.x/128)*128;
+  minZCoord=Math.floor(pos.z/128)*128;
 
   const maxX=minXCoord+w-1;
   const maxZ=minZCoord+h-1;
