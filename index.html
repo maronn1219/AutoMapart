@@ -88,7 +88,7 @@ th,td{text-align:left;padding:7px 9px;border-bottom:1px solid var(--line)}tr.che
 </div>
 <div class="action-bar"><button id="convert" disabled>マップアートに変換</button><button id="download" class="secondary" disabled>PNG保存</button><button id="downloadTxt" class="secondary" disabled>.txt保存</button><button id="downloadScaffold" class="secondary">足場.txt保存</button></div>
 <div class="status-row"><span id="status">プレビュー画面をクリックまたはドロップして画像を選択</span><span>※ カスタムIDパレット</span></div>
-<div class="notice">プレビュー上をドラッグ選択すると、その範囲内の必要ブロック数を集計できます。四隅の座標タグはクリックでコピーできます。</div>
+<div class="notice">プレビュー上をドラッグ選択すると、その範囲内の必要ブロック数を集計できます。四隅の座標タグはクリックでコピーできます。足場ブロックIDと同じ色のブロックはマップアート側(.txt・必要数)から自動で除外されます。</div>
 </section>
 <section class="panel">
 <div class="stats"><div class="stat"><span>完成サイズ</span><strong id="dimensions">—</strong></div><div class="stat"><span>総ブロック数</span><strong id="total">—</strong></div><div class="stat"><span>使用カラー</span><strong id="used">—</strong></div></div>
@@ -127,6 +127,7 @@ const fileInput=$("file"),canvas=$("preview"),previewWrap=$("previewWrap"),previ
 const TILE_COLS=8,TILE_ROWS=8;
 function currentId(p){return $("material").value==="powder"?p.powderId:p.id}
 function currentName(p){return `${p.name}色 (ID:${currentId(p)})`.replace("白色色","白色").replace("橙色色","橙色").replace("赤紫色色","赤紫色").replace("空色色","空色").replace("黄色色","黄色").replace("黄緑色色","黄緑色").replace("桃色色","桃色").replace("灰色色","灰色").replace("薄灰色色","薄灰色").replace("青緑色色","青緑色").replace("紫色色","紫色").replace("青色色","青色").replace("茶色色","茶色").replace("緑色色","緑色").replace("赤色色","赤色").replace("黒色色","黒色")}
+function getScaffoldId(){const raw=$("scaffoldId").value.trim();if(raw==="")return null;const v=Number(raw);return Number.isInteger(v)?v:null}
 function initTileSelector(){
 const container=$("tileSelector");container.style.display="none";
 for(let r=1;r<=TILE_ROWS;r++)for(let c=1;c<=TILE_COLS;c++){const cell=document.createElement("button");cell.type="button";cell.className="tile-cell";cell.dataset.x=c;cell.dataset.y=r;cell.title=`横 ${c} × 縦 ${r}`;cell.addEventListener("mouseenter",()=>highlightTiles(c,r,true));cell.addEventListener("click",()=>selectTiles(c,r));container.appendChild(cell)}
@@ -148,18 +149,21 @@ previewWrap.addEventListener("dragleave",()=>previewWrap.classList.remove("drago
 previewWrap.addEventListener("drop",e=>{e.preventDefault();previewWrap.classList.remove("dragover");const f=e.dataTransfer.files?.[0];if(f){fileInput.files=e.dataTransfer.files;fileInput.dispatchEvent(new Event("change"))}});
 $("heightMode").addEventListener("change",()=>{$("heightField").hidden=$("heightMode").value!=="custom";calculateCoords()});
 $("sizeMode").addEventListener("change",()=>{const maps=$("sizeMode").value==="maps";$("ratioSizeFields").hidden=maps;$("mapSizeFields").hidden=!maps;calculateCoords()});
-$("material").addEventListener("change",()=>{if(outputPixels){const counts=new Array(palette.length).fill(0);for(const i of outputPixels)counts[i]++;renderCounts(counts,outputPixels.length);renderSelectionCounts()}});
+$("material").addEventListener("change",refreshOutputs);
+$("scaffoldId").addEventListener("input",refreshOutputs);
 $("ratio").addEventListener("input",()=>$("ratioValue").textContent=$("ratio").value+"%");
 $("convert").addEventListener("click",convert);
 $("download").addEventListener("click",()=>{if(!outputPixels)return;const a=document.createElement("a");a.download=`mapart_${outW}x${outH}.png`;a.href=canvas.toDataURL("image/png");a.click()});
 $("downloadTxt").addEventListener("click",()=>{
-if(!outputPixels)return;const pos=parseXYZ()||{x:0,y:64,z:0};const lines=[`${pos.x} ${pos.y} ${pos.z}`];
-for(let z=0;z<outH;z++){const cz=minZCoord+z;for(let x=0;x<outW;x++){const p=palette[outputPixels[z*outW+x]];lines.push(`${minXCoord+x} ${pos.y} ${cz} ${currentId(p)} ${p.r} ${p.g} ${p.b} ${p.a}`)}}
-const blob=new Blob([lines.join("\n")+"\n"],{type:"text/plain"}),a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download=`mapart_${outW}x${outH}.txt`;a.click();URL.revokeObjectURL(a.href)
+if(!outputPixels)return;const pos=parseXYZ()||{x:0,y:64,z:0},sid=getScaffoldId(),lines=[`${pos.x} ${pos.y} ${pos.z}`];
+let placed=0,skipped=0;
+for(let z=0;z<outH;z++){const cz=minZCoord+z;for(let x=0;x<outW;x++){const p=palette[outputPixels[z*outW+x]],id=currentId(p);if(sid!==null&&id===sid){skipped++;continue}lines.push(`${minXCoord+x} ${pos.y} ${cz} ${id} ${p.r} ${p.g} ${p.b} ${p.a}`);placed++}}
+const blob=new Blob([lines.join("\n")+"\n"],{type:"text/plain"}),a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download=`mapart_${outW}x${outH}.txt`;a.click();URL.revokeObjectURL(a.href);
+setStatus(`.txt保存完了 (${placed.toLocaleString("ja-JP")}個${skipped>0?` / 足場重複 ${skipped.toLocaleString("ja-JP")}個除外`:""})`)
 });
 $("downloadScaffold").addEventListener("click",()=>{
 const pos=parseXYZ();if(!pos){setStatus("基準座標（X Y Z）を正しく入力してください");return}
-const scaffoldId=parseInt($("scaffoldId").value,10);if(!Number.isFinite(scaffoldId)){setStatus("足場ブロックIDを正しく入力してください");return}
+const scaffoldId=getScaffoldId();if(scaffoldId===null){setStatus("足場ブロックIDを正しく入力してください");return}
 const dims=getTargetDimensions(),w=outputPixels?outW:dims.w,h=outputPixels?outH:dims.h;
 const minX=Math.floor(pos.x/128)*128,minZ=Math.floor(pos.z/128)*128,scaffoldY=pos.y-1;
 const matched=palette.find(p=>p.id===scaffoldId||p.powderId===scaffoldId);
@@ -176,8 +180,8 @@ function getCanvasPixel(e){const rect=canvas.getBoundingClientRect();return{px:M
 function updateSelectionBox(){if(!selRect||!outW||!outH){selectionBox.hidden=true;return}selectionBox.hidden=false;selectionBox.style.left=selRect.x1*zoom+"px";selectionBox.style.top=selRect.z1*zoom+"px";selectionBox.style.width=(selRect.x2-selRect.x1+1)*zoom+"px";selectionBox.style.height=(selRect.z2-selRect.z1+1)*zoom+"px"}
 function renderSelectionCounts(){
 if(!selRect||!outputPixels){$("selectionPanel").hidden=true;return}
-const{x1,z1,x2,z2}=selRect,counts=new Array(palette.length).fill(0);let total=0;
-for(let z=z1;z<=z2;z++)for(let x=x1;x<=x2;x++){counts[outputPixels[z*outW+x]]++;total++}
+const{x1,z1,x2,z2}=selRect,sid=getScaffoldId(),counts=new Array(palette.length).fill(0);let total=0;
+for(let z=z1;z<=z2;z++)for(let x=x1;x<=x2;x++){const idx=outputPixels[z*outW+x];if(sid!==null&&currentId(palette[idx])===sid)continue;counts[idx]++;total++}
 const sw=x2-x1+1,sh=z2-z1+1;$("selectionSummary").textContent=`選択範囲: ${sw}×${sh} (${total.toLocaleString("ja-JP")}ブロック) [${minXCoord+x1},${minZCoord+z1} ～ ${minXCoord+x2},${minZCoord+z2}]`;
 const list=$("selectionList");list.innerHTML="";
 palette.map((p,i)=>({...p,count:counts[i]})).filter(p=>p.count>0).sort((a,b)=>b.count-a.count).forEach(p=>{const stacks=Math.floor(p.count/64),rem=p.count%64,item=document.createElement("div");item.className="selection-item";const left=document.createElement("div");left.className="selection-item-left";const swatch=document.createElement("span");swatch.className="swatch";swatch.style.background=p.hex;const name=document.createElement("span");name.className="selection-item-name";name.title=currentName(p);name.textContent=currentName(p);left.append(swatch,name);const count=document.createElement("span");count.className="selection-item-count";count.textContent=`${p.count.toLocaleString("ja-JP")}個${stacks>0?` (${stacks}st${rem>0?`+${rem}`:""})`:""}`;item.append(left,count);list.appendChild(item)});
@@ -191,15 +195,20 @@ window.addEventListener("mouseup",()=>{if(isSelecting)isSelecting=false});
 function loadFile(e){const file=e.target.files?.[0];if(!file)return;if(!file.type.startsWith("image/")){setStatus("画像ファイルを選択してください");return}const url=URL.createObjectURL(file),img=new Image();img.onload=()=>{sourceImage=img;$("fileName").textContent=`${file.name} (${img.naturalWidth}×${img.naturalHeight})`;$("convert").disabled=false;setStatus("変換準備完了");URL.revokeObjectURL(url)};img.onerror=()=>{setStatus("画像の読み込みに失敗しました");URL.revokeObjectURL(url)};img.src=url}
 function nearest(r,g,b){let best=0,bestD=Infinity;for(let i=0;i<palette.length;i++){const p=palette[i],dr=r-p.r,dg=g-p.g,db=b-p.b,d=dr*dr+dg*dg+db*db;if(d<bestD){bestD=d;best=i}}return best}
 function getTargetDimensions(){if($("sizeMode").value==="maps"){const mx=Math.max(1,Math.min(32,parseInt($("mapsX").value,10)||1)),my=Math.max(1,Math.min(32,parseInt($("mapsY").value,10)||1));return{w:mx*128,h:my*128}}const w=Math.max(1,Math.min(2048,parseInt($("width").value,10)||128));let h=128;if($("heightMode").value==="custom")h=Math.max(1,Math.min(2048,parseInt($("height").value,10)||128));else if(sourceImage)h=Math.max(1,Math.round(w*sourceImage.naturalHeight/sourceImage.naturalWidth));return{w,h}}
+function refreshOutputs(){
+if(!outputPixels)return;const sid=getScaffoldId(),counts=new Array(palette.length).fill(0);let total=0;
+for(const i of outputPixels){if(sid!==null&&currentId(palette[i])===sid)continue;counts[i]++;total++}
+const usedCount=counts.filter(n=>n>0).length;$("total").textContent=total.toLocaleString("ja-JP")+" 個";$("used").textContent=usedCount+" 色";$("blockTypeBadge").textContent=usedCount;renderCounts(counts,total);renderSelectionCounts()
+}
 function convert(){
 if(!sourceImage)return;clearSelection();const{w,h}=getTargetDimensions();if($("sizeMode").value!=="maps"){$("width").value=w;$("height").value=h}outW=w;outH=h;
-const tmp=document.createElement("canvas");tmp.width=w;tmp.height=h;const tctx=tmp.getContext("2d",{willReadFrequently:true});tctx.drawImage(sourceImage,0,0,w,h);const src=tctx.getImageData(0,0,w,h).data,work=new Float32Array(w*h*3),indices=new Uint8Array(w*h),counts=new Array(palette.length).fill(0);
+const tmp=document.createElement("canvas");tmp.width=w;tmp.height=h;const tctx=tmp.getContext("2d",{willReadFrequently:true});tctx.drawImage(sourceImage,0,0,w,h);const src=tctx.getImageData(0,0,w,h).data,work=new Float32Array(w*h*3),indices=new Uint8Array(w*h);
 for(let i=0;i<w*h;i++){const a=i*4,alpha=src[a+3]/255;work[i*3]=src[a]*alpha+255*(1-alpha);work[i*3+1]=src[a+1]*alpha+255*(1-alpha);work[i*3+2]=src[a+2]*alpha+255*(1-alpha)}
 const doDither=$("dither").value==="on";
-for(let y=0;y<h;y++)for(let x=0;x<w;x++){const i=y*w+x,k=i*3,r=Math.max(0,Math.min(255,work[k])),g=Math.max(0,Math.min(255,work[k+1])),b=Math.max(0,Math.min(255,work[k+2])),paletteIndex=nearest(r,g,b),p=palette[paletteIndex];indices[i]=paletteIndex;counts[paletteIndex]++;if(doDither){const er=r-p.r,eg=g-p.g,eb=b-p.b,spread=(xx,yy,f)=>{if(xx<0||xx>=w||yy<0||yy>=h)return;const q=(yy*w+xx)*3;work[q]+=er*f;work[q+1]+=eg*f;work[q+2]+=eb*f};spread(x+1,y,7/16);spread(x-1,y+1,3/16);spread(x,y+1,5/16);spread(x+1,y+1,1/16)}}
+for(let y=0;y<h;y++)for(let x=0;x<w;x++){const i=y*w+x,k=i*3,r=Math.max(0,Math.min(255,work[k])),g=Math.max(0,Math.min(255,work[k+1])),b=Math.max(0,Math.min(255,work[k+2])),paletteIndex=nearest(r,g,b),p=palette[paletteIndex];indices[i]=paletteIndex;if(doDither){const er=r-p.r,eg=g-p.g,eb=b-p.b,spread=(xx,yy,f)=>{if(xx<0||xx>=w||yy<0||yy>=h)return;const q=(yy*w+xx)*3;work[q]+=er*f;work[q+1]+=eg*f;work[q+2]+=eb*f};spread(x+1,y,7/16);spread(x-1,y+1,3/16);spread(x,y+1,5/16);spread(x+1,y+1,1/16)}}
 canvas.width=w;canvas.height=h;const imageData=ctx.createImageData(w,h);for(let i=0;i<indices.length;i++){const p=palette[indices[i]],j=i*4;imageData.data[j]=p.r;imageData.data[j+1]=p.g;imageData.data[j+2]=p.b;imageData.data[j+3]=255}ctx.putImageData(imageData,0,0);
 previewStage.hidden=false;previewWrap.classList.add("has-image");$("emptyPrompt")?.remove();$("tab-preview").hidden=false;document.querySelectorAll(".tab-btn").forEach(b=>b.classList.remove("active"));document.querySelector('[data-tab="tab-preview"]').classList.add("active");
-fitZoom();outputPixels=indices;const usedCount=counts.filter(n=>n>0).length;$("total").textContent=(w*h).toLocaleString("ja-JP")+" 個";$("used").textContent=usedCount+" 色";$("blockTypeBadge").textContent=usedCount;$("dimensions").textContent=`${w} × ${h}`;renderCounts(counts,w*h);
+fitZoom();outputPixels=indices;$("dimensions").textContent=`${w} × ${h}`;refreshOutputs();
 ["download","downloadTxt","zoomIn","zoomOut","zoomFit","zoom100","toggleGrid","copyList"].forEach(id=>$(id).disabled=false);setStatus("変換完了！");calculateCoords()
 }
 function renderCounts(counts,total){
@@ -210,7 +219,7 @@ const tr=document.createElement("tr"),tdCheck=document.createElement("td"),cb=do
 const tdName=document.createElement("td");tdName.className="color-name";const sw=document.createElement("span");sw.className="swatch";sw.style.background=p.hex;tdName.append(sw,document.createTextNode(currentName(p)));
 const tdCount=document.createElement("td");tdCount.className="count";const stacks=Math.floor(p.count/64),rem=p.count%64;tdCount.innerHTML=`<strong>${p.count.toLocaleString("ja-JP")} 個</strong><span class="sub-count">(${stacks>0?`${stacks}st${rem>0?` + ${rem}`:""}`:`${rem}個`})</span>`;
 const tdBox=document.createElement("td");tdBox.className="count";const boxes=Math.floor(p.count/1728),remBox=p.count%1728;tdBox.textContent=boxes>0?`${boxes} 箱${remBox>0?` + ${Math.ceil(remBox/64)}st`:""}`:"1箱未満";
-const pct=p.count/total*100,tdBar=document.createElement("td"),pctLabel=document.createElement("span"),bar=document.createElement("div"),fill=document.createElement("i");pctLabel.textContent=pct.toFixed(1)+"%";bar.className="bar";fill.style.width=pct+"%";bar.appendChild(fill);tdBar.append(pctLabel,bar);tr.append(tdCheck,tdName,tdCount,tdBox,tdBar);tbody.appendChild(tr)
+const pct=total>0?(p.count/total*100):0,tdBar=document.createElement("td"),pctLabel=document.createElement("span"),bar=document.createElement("div"),fill=document.createElement("i");pctLabel.textContent=pct.toFixed(1)+"%";bar.className="bar";fill.style.width=pct+"%";bar.appendChild(fill);tdBar.append(pctLabel,bar);tr.append(tdCheck,tdName,tdCount,tdBox,tdBar);tbody.appendChild(tr)
 }
 }
 $("copyList").addEventListener("click",()=>{if(!lastRows.length)return;copyText(lastRows.map(p=>`${currentName(p)}: ${p.count}個 (${(p.count/1728).toFixed(2)}箱)`).join("\n"),$("copyList"))});
