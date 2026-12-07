@@ -30,7 +30,7 @@ button{border:0;border-radius:8px;background:var(--accent);color:#0d1324;font-we
 button:hover:not(:disabled){background:var(--accent-hover)}button:disabled{opacity:.4;cursor:not-allowed}
 button.secondary{background:#22304a;color:var(--text)}button.secondary:hover:not(:disabled){background:#2c3e5e}
 button.sm{padding:5px 8px;font-size:11px;border-radius:6px}button.sm.active{background:var(--accent);color:#0d1324}
-#convert{flex:1.4}#download,#downloadTxt{flex:1}
+#convert{flex:1.4}#download,#downloadTxt,#downloadScaffold{flex:1}
 .status-row{display:flex;justify-content:space-between;gap:8px;margin-top:8px;font-size:11px;color:var(--muted)}#status{color:var(--good)}
 .stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:12px}
 .stat{background:#0c1526;border:1px solid var(--line);padding:8px 10px;border-radius:10px;min-width:0}
@@ -81,11 +81,12 @@ th,td{text-align:left;padding:7px 9px;border-bottom:1px solid var(--line)}tr.che
 <div class="field full"><label for="sizeMode">サイズ指定方法</label><select id="sizeMode"><option value="maps">マップ枚数で指定（1枚 = 128×128）</option><option value="ratio">ブロック数で直接指定</option></select></div>
 <div class="field full" id="mapSizeFields"><div class="tile-container"><div class="tile-header" id="tileHeader" title="クリックで開閉"><span>マップ枚数: <b id="mapSizeLabel">横 1 × 縦 1（1枚）</b></span><span id="tileToggleIcon">▼ 選択パネル</span></div><div class="tile-selector" id="tileSelector"></div></div><input id="mapsX" type="hidden" value="1"><input id="mapsY" type="hidden" value="1"></div>
 <div class="field full" id="ratioSizeFields" hidden><div class="inline-inputs"><div><label for="width">横幅（ブロック）</label><input id="width" type="number" min="1" max="2048" value="128"></div><div><label for="heightMode">縦幅設定</label><select id="heightMode"><option value="auto">画像比率を維持</option><option value="custom">縦幅を指定</option></select></div></div><div id="heightField" hidden style="margin-top:6px"><label for="height">縦幅（ブロック）</label><input id="height" type="number" min="1" max="2048" value="128"></div></div>
-<div class="field full"><label for="inputXYZ">基準座標（X Y Z）</label><input type="text" id="inputXYZ" value="-9 64 59" placeholder="例: -9 64 59"></div>
+<div class="field"><label for="inputXYZ">基準座標（X Y Z）</label><input type="text" id="inputXYZ" value="-9 64 59" placeholder="例: -9 64 59"></div>
+<div class="field"><label for="scaffoldId">足場ブロックID</label><input type="number" id="scaffoldId" step="1" value="1" placeholder="例: 1"></div>
 <div class="field"><label for="dither">階調補正（ディザ）</label><select id="dither"><option value="on">あり（なめらか）</option><option value="off">なし（くっきり）</option></select></div>
 <div class="field"><label for="ratio">色の一致度 <b id="ratioValue">100%</b></label><input id="ratio" type="range" min="1" max="100" value="100"></div>
 </div>
-<div class="action-bar"><button id="convert" disabled>マップアートに変換</button><button id="download" class="secondary" disabled>PNG保存</button><button id="downloadTxt" class="secondary" disabled>.txt保存</button></div>
+<div class="action-bar"><button id="convert" disabled>マップアートに変換</button><button id="download" class="secondary" disabled>PNG保存</button><button id="downloadTxt" class="secondary" disabled>.txt保存</button><button id="downloadScaffold" class="secondary">足場.txt保存</button></div>
 <div class="status-row"><span id="status">プレビュー画面をクリックまたはドロップして画像を選択</span><span>※ カスタムIDパレット</span></div>
 <div class="notice">プレビュー上をドラッグ選択すると、その範囲内の必要ブロック数を集計できます。四隅の座標タグはクリックでコピーできます。</div>
 </section>
@@ -152,9 +153,21 @@ $("ratio").addEventListener("input",()=>$("ratioValue").textContent=$("ratio").v
 $("convert").addEventListener("click",convert);
 $("download").addEventListener("click",()=>{if(!outputPixels)return;const a=document.createElement("a");a.download=`mapart_${outW}x${outH}.png`;a.href=canvas.toDataURL("image/png");a.click()});
 $("downloadTxt").addEventListener("click",()=>{
-if(!outputPixels)return;const pos=parseXYZ()||{x:0,y:64,z:0};let text=`${pos.x} ${pos.y} ${pos.z}\n`;
-for(let z=0;z<outH;z++)for(let x=0;x<outW;x++){const p=palette[outputPixels[z*outW+x]];text+=`${minXCoord+x} ${pos.y} ${minZCoord+z} ${currentId(p)} ${p.r} ${p.g} ${p.b} ${p.a}\n`}
-const blob=new Blob([text],{type:"text/plain"}),a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download=`mapart_${outW}x${outH}.txt`;a.click();URL.revokeObjectURL(a.href)
+if(!outputPixels)return;const pos=parseXYZ()||{x:0,y:64,z:0};const lines=[`${pos.x} ${pos.y} ${pos.z}`];
+for(let z=0;z<outH;z++){const cz=minZCoord+z;for(let x=0;x<outW;x++){const p=palette[outputPixels[z*outW+x]];lines.push(`${minXCoord+x} ${pos.y} ${cz} ${currentId(p)} ${p.r} ${p.g} ${p.b} ${p.a}`)}}
+const blob=new Blob([lines.join("\n")+"\n"],{type:"text/plain"}),a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download=`mapart_${outW}x${outH}.txt`;a.click();URL.revokeObjectURL(a.href)
+});
+$("downloadScaffold").addEventListener("click",()=>{
+const pos=parseXYZ();if(!pos){setStatus("基準座標（X Y Z）を正しく入力してください");return}
+const scaffoldId=parseInt($("scaffoldId").value,10);if(!Number.isFinite(scaffoldId)){setStatus("足場ブロックIDを正しく入力してください");return}
+const dims=getTargetDimensions(),w=outputPixels?outW:dims.w,h=outputPixels?outH:dims.h;
+const minX=Math.floor(pos.x/128)*128,minZ=Math.floor(pos.z/128)*128,scaffoldY=pos.y-1;
+const matched=palette.find(p=>p.id===scaffoldId||p.powderId===scaffoldId);
+const sr=matched?matched.r:180,sg=matched?matched.g:180,sb=matched?matched.b:180,sa=135;
+const lines=[`${pos.x} ${scaffoldY} ${pos.z}`];
+for(let z=0;z<h;z++){const cz=minZ+z;for(let x=0;x<w;x++){lines.push(`${minX+x} ${scaffoldY} ${cz} ${scaffoldId} ${sr} ${sg} ${sb} ${sa}`)}}
+const blob=new Blob([lines.join("\n")+"\n"],{type:"text/plain"}),a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download=`scaffold_${w}x${h}_id${scaffoldId}.txt`;a.click();URL.revokeObjectURL(a.href);
+setStatus(`足場ファイル保存完了 (Y=${scaffoldY}, ID=${scaffoldId}, ${w}×${h})`)
 });
 $("zoomIn").addEventListener("click",()=>setZoom(Math.min(16,zoom*1.25)));$("zoomOut").addEventListener("click",()=>setZoom(Math.max(.1,zoom/1.25)));$("zoom100").addEventListener("click",()=>setZoom(1));$("zoomFit").addEventListener("click",fitZoom);
 $("toggleGrid").addEventListener("click",()=>{showMapGrid=!showMapGrid;$("toggleGrid").textContent=`マップ枠線: ${showMapGrid?"ON":"OFF"}`;$("toggleGrid").classList.toggle("active",showMapGrid);updateMapGrid()});
